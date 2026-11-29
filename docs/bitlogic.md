@@ -413,6 +413,17 @@ no combinational path crosses between them. Combinational unit outputs drive
 memory ports and `registered` outputs. Memories are read-first with one cycle of
 read latency; a ROM has a read port only.
 
+A RAM or a ROM may end with `, style = distributed` or `, style = block`
+(`ram ring: Bits<8>, addr_bits = 4, style = distributed;`, `rom w: Bits<512>,
+addr_bits = 12, contents = words(), style = block;`): Vivado's `ram_style` on
+the RAM's array, or `rom_style` on the ROM's read register. Without one, Vivado
+chooses; it can build a wide ROM of a few hundred words from LUTs, so a large
+ROM on a critical path should say `block`. The style changes only the
+implementation: every memory behaves the same in the cycle model and the
+Verilog. A memory's element must be a single leaf (`bool`, `Bits<N>` or an
+enum) for the Verilog backend; the cycle model also accepts a struct or array
+element, but `verilog()` rejects it.
+
 The macro generates, inside module `pipe`:
 
 - `Inputs` and `Outputs` structs, one field per pin group;

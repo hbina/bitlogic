@@ -62,7 +62,7 @@ enum Item {
         ty: Type,
         addr_bits: LitInt,
         contents: Option<Expr>,
-        /// `, style = distributed` or `block` on a RAM.
+        /// `, style = distributed` or `block` on a RAM or a ROM.
         style: Option<Ident>,
     },
     Unit {
@@ -248,7 +248,7 @@ impl Parse for Item {
                 } else {
                     None
                 };
-                let style = if kind == "ram" && input.peek(Token![,]) {
+                let style = if input.peek(Token![,]) {
                     input.parse::<Token![,]>()?;
                     keyword(input, "style")?;
                     input.parse::<Token![=]>()?;
@@ -1626,6 +1626,10 @@ mod tests {
             (
                 "ram r: Bits<8>, addr_bits = 4, kind = block;",
                 "expected `style`",
+            ),
+            (
+                "rom r: Bits<8>, addr_bits = 4, contents = [], style = fast;",
+                "`distributed` or `block`",
             ),
             ("wire w: bool;", "expected `param`"),
             ("output o: bool = sync, latched;", "expected `registered`"),

@@ -330,16 +330,39 @@ fn generated_verilog_matches_cycle_model() {
             .contains("bitlogic_sdp_ram #(.ADDR_W(4), .DATA_W(8), .STYLE(\"distributed\")) ring_i")
     );
 
-    let mut tb = String::from(
+    icarus_matches("pipe", &files, &stim, |st| {
+        let out = edge(&mut core, st);
+        (
+            out.sum.get(),
+            out.odd,
+            out.going,
+            out.step.get(),
+            out.peek.get(),
+        )
+    });
+}
+
+/// `pipe`'s outputs after one edge: sum, odd, going, step, peek.
+type PipeOut = (u64, bool, bool, u64, u64);
+
+/// Runs `module` (a copy of `pipe`'s ports) under Icarus on `stim`, checking
+/// every edge's outputs against `model`.
+fn icarus_matches(
+    module: &str,
+    files: &[(String, String)],
+    stim: &[Stim],
+    mut model: impl FnMut(Stim) -> PipeOut,
+) {
+    let mut tb = format!(
         "`timescale 1ns / 1ps\nmodule tb;\n    reg clk = 0, rst = 1;\n    always #5 clk = ~clk;\n    \
          reg [0:0] go = 0;\n    reg [7:0] bump = 0, poke = 0;\n    wire [15:0] sum;\n    \
          wire [0:0] odd, going;\n    wire [7:0] step, peek;\n    \
-         pipe dut(.clk(clk), .rst(rst), .ctl_go(go), .ctl_bump(bump), .poke(poke),\n        \
+         {module} dut(.clk(clk), .rst(rst), .ctl_go(go), .ctl_bump(bump), .poke(poke),\n        \
          .sum(sum), .odd(odd), .going(going), .step(step), .peek(peek));\n    initial begin\n        \
          @(posedge clk); @(posedge clk); #1 rst = 0;\n",
     );
     for (k, &s) in stim.iter().enumerate() {
-        let out = edge(&mut core, s);
+        let out = model(s);
         writeln!(
             tb,
             "        rst = {}; go = {}; bump = {}; poke = {}; @(posedge clk); #1;\n        \
@@ -349,11 +372,11 @@ fn generated_verilog_matches_cycle_model() {
             u8::from(s.go),
             s.bump,
             s.poke,
-            out.sum.get(),
-            u8::from(out.odd),
-            u8::from(out.going),
-            out.step.get(),
-            out.peek.get(),
+            out.0,
+            u8::from(out.1),
+            u8::from(out.2),
+            out.3,
+            out.4,
         )
         .unwrap();
     }
@@ -362,7 +385,7 @@ fn generated_verilog_matches_cycle_model() {
     let dir = tempfile::tempdir().unwrap();
     let mut paths = vec![dir.path().join("tb.v")];
     std::fs::write(&paths[0], tb).unwrap();
-    for (name, text) in &files {
+    for (name, text) in files {
         paths.push(dir.path().join(name));
         std::fs::write(paths.last().unwrap(), text).unwrap();
     }
@@ -384,6 +407,82 @@ fn generated_verilog_matches_cycle_model() {
         run.status.success() && stdout.contains("HDL PASS"),
         "{stdout}"
     );
+}
+
+// `pipe` with its ROM built as block RAM (`rom ..., style = block`).
+bitlogic::system! {
+    pub mod pipe_rom_style {
+        param cfg: Cfg = Cfg { step: bits(3), enable: true };
+        input ctl: Ctl, registered;
+        input poke: Bits<8>;
+        ram ring: Bits<8>, addr_bits = 4, style = distributed;
+        rom scale: Bits<6>, addr_bits = 3, contents = SCALES.map(bits::<6>), style = block;
+        unit prod: ProdState = produce(ProdIn { state, cfg, ctl, rd: cons.state.rd });
+        unit cons: ConsState = consume(ConsIn {
+            state,
+            wr: prod.state.wr,
+            data: ring.rdata,
+            scale: scale.rdata,
+            poke,
+        });
+        write ring(prod.we, prod.waddr, prod.wdata);
+        read ring(cons.raddr);
+        read scale(cons.rom_addr);
+        output sum: Bits<16> = cons.state.sum;
+        output odd: bool = cons.odd, registered;
+        output going: bool = ctl.go;
+        output step: Bits<8> = cfg.step;
+        output peek: Bits<8> = ring.rdata;
+    }
+}
+
+/// A ROM's `style` sets Vivado's `rom_style` on its read register and
+/// changes nothing else: the cycle model and the Verilog behave as `pipe`'s.
+#[test]
+fn rom_style_marks_the_read_register() {
+    let files = pipe_rom_style::verilog().unwrap();
+    let rom = &files.iter().find(|(n, _)| n == "scale_rom.v").unwrap().1;
+    assert!(
+        rom.contains("(* rom_style = \"block\" *) reg [5:0] q;"),
+        "{rom}"
+    );
+    assert!(rom.contains("output wire [5:0] data"));
+    let auto = pipe::verilog().unwrap();
+    let auto_rom = &auto.iter().find(|(n, _)| n == "scale_rom.v").unwrap().1;
+    assert!(!auto_rom.contains("rom_style"));
+    let design = pipe_rom_style::design().unwrap();
+    let scale = design.memories.iter().find(|m| m.name == "scale").unwrap();
+    assert_eq!(scale.style, bitlogic::system::RamStyle::Block);
+
+    let stim = stimulus(1_500);
+    let mut styled = pipe_rom_style::Core::new(Native, config());
+    let mut plain = pipe::Core::new(Native, config());
+    let mut outs = Vec::new();
+    for &st in &stim {
+        let a = edge(&mut plain, st);
+        let i = pipe_rom_style::Inputs {
+            ctl: Ctl {
+                go: st.go,
+                bump: bits(st.bump),
+            },
+            poke: bits(st.poke),
+        };
+        let b = if st.rst {
+            styled.reset(i)
+        } else {
+            styled.clock(i)
+        };
+        assert_eq!(
+            (a.sum, a.odd, a.going, a.peek),
+            (b.sum, b.odd, b.going, b.peek)
+        );
+        outs.push((b.sum.get(), b.odd, b.going, b.step.get(), b.peek.get()));
+    }
+    let mut k = 0;
+    icarus_matches("pipe_rom_style", &files, &stim, |_| {
+        k += 1;
+        outs[k - 1]
+    });
 }
 
 // A RAM declared wider than the addresses that drive it.
