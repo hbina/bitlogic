@@ -6,7 +6,6 @@ Run any example with no arguments:
 cargo run --locked -p bitlogic --example emit
 cargo run --locked -p bitlogic --example set
 cargo run --locked -p bitlogic --example crc
-cargo run --locked -p bitlogic --example protocol_processor
 ```
 
 Each invocation creates a unique `/tmp/bitlogic-<module>-<random>` folder and
@@ -21,36 +20,17 @@ Arguments are rejected; no demo, trace, output selection or parameter mode runs.
 | `block.svg` | Browser-viewable module block with every input/output port and bit width |
 | `circuit.mmd` | Complete Mermaid flowchart of the typed IR: constants, operators, labeled operands, widths and output connections |
 
-The module names are `select_logic`, `set_step`, `crc4` and `processor_step`.
+The module names are `select_logic`, `set_step` and `crc4`.
 The circuit graph includes all captured nodes, including unused expressions;
 it is an unoptimized structural view. Larger graphs may need a Mermaid viewer
 that honors the supplied edge/text limits. The SVG remains small and can be
 opened directly without network access or rendering dependencies.
 
-The processor additionally writes:
-
-| File | Contents |
-|---|---|
-| `processor_top.v` | Clocked `protocol_processor` implementation with state registers and synchronous reset |
-| `pads.v` | Logical `protocol_pads` tri-state adapter |
-| `implementation.v` | Combined core, register wrapper and pad adapter, ready as one Verilog source |
-| `processor.mmd` | Integration block diagram: state feedback, clock/reset, external ROM, synchronization and IO boundaries |
-
-Compile either the combined file or the three separate files. External program
-memory, input synchronization and physical IO cells remain the integrator's
-responsibility. The diagrams do not represent placement, routing or physical
-signoff. Protocol program builders and waveform/reference checks remain available
-in the processor tests; the example executable only exports hardware artifacts.
-
-Build scripts capture the printed folder and copy the required Verilog into
-their established build directories. For example:
+Build scripts can capture the printed folder and copy the Verilog they need:
 
 ```sh
-artifacts=$(cargo run --locked -p bitlogic --example protocol_processor)
-iverilog -g2012 -s protocol_processor -o /tmp/processor.vvp "$artifacts/implementation.v"
+artifacts=$(cargo run --locked -p bitlogic --example crc)
+iverilog -g2012 -s crc4 -o /tmp/crc4.vvp "$artifacts/crc4.v"
 ```
 
-`make emit` and `make example` export the select example. `make processor-synth`,
-`make processor-mapped-test`, the SKY130 flow and the migration-equivalence script
-consume the generated processor files automatically. Historical evidence logs
-retain the commands used to produce those original results.
+`make emit` and `make example` export the select example.

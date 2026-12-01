@@ -332,7 +332,7 @@ Count zero returns the initial accumulator; its body must still use supported
 syntax. At most 256 iterations and 65,536 total lowering steps are allowed.
 Folds expand into acyclic expressions; they do not synthesize iterative engines,
 registers or elapsed time. Struct accumulators support decoder expansion without
-mutable locals; the set and processor examples use this form.
+mutable locals; the set example uses this form.
 
 ## Schemas, evaluation and dependencies
 
@@ -609,8 +609,8 @@ uses its argument name, and a scalar output uses `result`. One-bit ports use
 identifiers lose the `r#` prefix before HDL naming. All names are validated.
 
 `rename_ports()` provides a checked, order-preserving external HDL adapter;
-logical schemas and dependency paths remain unchanged. The processor uses it to
-preserve its existing wrapper ABI while accepting a nested `StepInput` in Rust.
+logical schemas and dependency paths remain unchanged. It can preserve an existing
+wrapper ABI while the Rust function accepts a nested input struct.
 Intermediate nodes are continuous-assignment wires, with no inferred registers.
 Electrical pad modes, voltage domains and clock-domain safety remain external.
 
@@ -639,10 +639,9 @@ against a `BTreeSet` oracle for all 8,192 input combinations.
 ## Verification and migration
 
 [Verification](verification.md) records the independent native/IR/HDL tests,
-structured composition/dependency checks, diagnostics and processor regressions.
+structured composition/dependency checks and diagnostics.
 The [migration contract and audit](pure_functions.md) records the baseline and
-implementation gates. The mutation-based frontend has been retired. Earlier RHDL
-processor results are separately historical; see [project history](history.md).
+implementation gates. The mutation-based frontend has been retired.
 Functional checks do not establish FPGA fit, electrical correctness or ASIC signoff.
 
 All runnable examples generate HDL and diagrams without arguments; see the

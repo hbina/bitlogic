@@ -13,11 +13,6 @@ make emit example
 
 The active workspace has 80 tests and 27 doctests (21 compile-fail).
 
-The 2026-11-08 audit also reran the 16 historical processor CLI commands,
-the generic mapped and routed processor regressions, Ruff and the physical
-report checker. All passed. Freshly emitted processor RTL matches both flow
-inputs byte for byte, and all 15 recorded physical-evidence hashes match.
-
 ## Native and graph checks
 
 Five `bitlogic/tests/logic.rs` integration tests include independent comparisons
@@ -51,97 +46,6 @@ The removed set demo historically passed its native/IR
 assertions across a sequence of operations. The `verilog` mode emits `set_step`,
 which compiles with `iverilog -g2012 -s set_step`. No state registers are emitted.
 
-## Protocol processor example
-
-Twenty-five tests in `examples/protocol_processor/tests.rs` and its child modules participate in the workspace
-suite through Cargo's `test = true` setting. All pass on 2026-11-08. The reference
-machine uses ordinary integers and a separate decoder, not the DSL or host decoder.
-Protocol waveforms and peer responses are specified independently of instruction
-execution, then checked against native Rust, IR and generated HDL.
-
-| Check | Exact local evidence |
-|---|---|
-| ISA and image validation | Every nonzero 16-bit WAIT encoding; all 65,536 SET_PINS mask/value combinations; expected encoding constants, invalid operand constructors, malformed/reserved bits, capacity, final HALT, and branch-target rejection |
-| Transition equivalence | 327,190 reference/native/IR/combinational-Icarus cases, including every WAIT issue/countdown value, masks, PC boundaries, halted/wait/fault priority, scratch aliases/truth tables, input sampling, runtime control flow, pin configuration, atomic sample/output updates and word parity; includes 65,536 configuration mask/enable combinations |
-| UART TX | 6,144 one-byte programs (256 bytes × 8 pins × periods 1/2/8), each with zero and nonzero initial output values in native/IR; independent serialized-frame oracle; clocked HDL uses reset state |
-| UART TX clocked coverage | 326,345 edges including all 6,144 programs, empty/multi-byte cases and a full period-65536 empty transmission |
-| Core clocked boundaries | 801 edges for reset during WAIT/HALT/fault, restart, unused ROM, HALT at PC=255 and increment faults there |
-| Runtime polling | 8,836 clocked edges with matching native/IR; input transitions swept across polling/timeout boundaries for pins 0/7, attempts 1/2/5 and gaps 1/2/8; infinite-loop runner limit checked |
-| SPI | 2,112 independent peer/waveform programs: all bytes × four modes × two orders at half-period 2, plus selected bytes at 3/8; 84,064 clocked edges; received-byte reconstruction and pin/clock/select scheduling |
-| UART RX | 797 independent frame/error scenarios; all bytes and polling phases at period 16, selected bytes at 8/32, adjacent next-frame start, false start, bad stop, no-start timeout; 135,340 clocked edges |
-| I²C | 684 independent resolved-bus scenarios: all 256 write bytes and 256 read responses, all 112 ordinary addresses, two pin mappings, stretching each of 19 clock releases, address/data NACK, busy clock/data, and timeout edges; 119,794 clocked edges |
-| Pad reset | 19 clocked edges verify reset while the controller drives SCL and subsequent released pads; atomic configuration expected values, reserved bits and label/image errors checked separately |
-| JTAG | 672 TAP-model scenarios: IR/DR scans of widths 1/4/8/16/32 from all 16 states, all byte values at width 8, captured data and final Idle; 83,808 clocked edges after shared falling/setup edge compilation |
-| PS/2 | 272 independent resolved-bus scenarios: all 256 bytes, alternate pins/hold and initial inhibit, inhibit after each of the first ten bits, host request, timeout, odd parity and released exits; 32,482 clocked edges |
-| SWD | 549 independent push-pull target scenarios: DP/AP request fields, all ACKs, read/write, parity failure, WAIT retry/exhaustion and alternate pins/holds; 119,250 clocked edges with ownership checked before/after every edge |
-| SWD reset/atomic instruction | 298 clocked edges check 56-high/two-low reset clocks and sampling a pin's old level while atomically changing its output; literal encodings and PARITY_WORD source/destination aliases checked independently |
-| JTAG sequence | Four-bit IR then 32-bit DR from all 16 initial states, selected instruction preserved at DR capture and both results retained; 4,032 clocked edges |
-| Composition | 24 independent combined UART/SPI waveforms, including explicit shared-pin handoff; 1,952 edges; polling-success/timeout continuation adds 27 edges; resource/exit/capacity/rollback and all branch relocation forms tested |
-| UART batch RX | 780 complete adjacent-frame scenarios: all byte values and polling phases in two-frame batches at period 8, six-frame batches at 8/16/32, and a later bad stop preserving earlier bytes; 143,532 clocked edges |
-
-Clocked tests total 1,060,580 edge observations. They stream test vectors into an
-Icarus testbench that fetches from `rom[pc]`; they do not bypass the fetch interface
-by supplying the expected next instruction manually. Every ROM load first fills
-unused words with zero. Checkers require simulator success and exact vector counts.
-Resolved-bus cases instantiate `protocol_pads` with tri-state drivers and `tri1`
-pull-ups; external peer drivers and expected sampled inputs are independently
-specified. The simulator checks the resolved input before each execution edge,
-all state including enables afterward, and that open-drain outputs never drive
-high. Push-pull SWD cases additionally check that target and host never own SWDIO
-simultaneously, including matching values. I²C's target decodes SCL/SDA transitions without reading PC/instructions;
-JTAG's peer uses a sixteen-state TAP table; PS/2's host checks framing and parity.
-Combinational tests separately inject arbitrary boundary states. These finite
-checks do not exhaust the machine's complete state space or establish formal
-equivalence. Maximum SPI/RX period construction is tested, but their complete
-maximum-period waveforms are not simulated.
-
-The processor IR records
-2,418 IR nodes and 111,484 bytes for the combinational module in this revision;
-the wrapper is additional. This is not a synthesis area or timing measurement.
-See the [processor contract](protocol_processor.md) and [protocol interfaces](protocols.md).
-
-## Processor migration equivalence
-
-`bash scripts/processor_migration_equiv.sh` reconstructs the baseline from Git
-revision `e4784a926d096a9fb3134eb3e1d08a6f6c4adaf1`, emits both processor cores,
-hides incidental internal wire names and uses Yosys `equiv_simple` followed by
-`equiv_status -assert`. All 122 next-state output bits are proven equivalent.
-This proof compares the two emitted combinational processor functions for all
-input bit patterns. It is not a general source-language soundness proof, a
-native/IR equivalence proof or an electrical/timing claim. The wrapper and the
-independent integer reference are unchanged. The script requires Git history
-containing the baseline revision and the locked optional uv synthesis tools.
-
-## Generic mapping and mapped regression
-
-`make processor-mapped-test` passes with the locked optional uv tools. Yosys 0.70
-maps the core to 2,165 generic logic cells and 122 synchronous-reset flops, checks
-structure and emits a Verilog netlist. The same 25 processor tests pass with the
-mapped modules: 327,190 transition vectors and 1,060,580 clocked observations.
-This is a second implementation path, not additional unique input coverage or a
-formal equivalence proof. The pad module remains a logical simulation model.
-Exact commands, tool versions, cell types, tri-state warning and physical limits
-are recorded in the [synthesis baseline](processor_synthesis.md).
-
-## SKY130 routed block
-
-`make processor-sky130-test` passes on the pinned offline ORFS container. It
-checks the routed TT/25 °C/1.8 V block at a 20 ns clock: +10.3544 ns setup and
-+0.253807 ns hold worst slack, zero setup/hold TNS, zero router DRC and antenna
-violations, and an all-checks `check_setup` constraint audit. Standard-cell area
-excluding fill is 15,713.8 µm²; the block has 122 sequential cells.
-
-All 25 processor tests pass with `6_final.v` selected for their clocked paths,
-covering 1,060,580 observations with Liberty-derived functional cell models.
-The combinational-only test remains source RTL in this run. There is no SDF
-annotation; extracted STA supplies separate timing evidence. Kepler's final
-checkpoint comparison reports no difference against technology synthesis, with
-unused clock-gating-model warnings retained. This is not a native/IR-to-HDL proof.
-
-The [physical study](sky130_implementation.md) links checked-in raw reports,
-artifact hashes, the reproducible flow, explicit IO/ROM assumptions and limits.
-Full-corner timing, foundry-deck DRC/LVS, IO/CDC/chip integration, activity-based
-power and board/silicon validation remain unverified.
 
 ## Structured frontend, dependencies and diagnostics
 
@@ -155,7 +59,7 @@ conditional predicates and exclude unused inputs; `x ^ x` retains its structural
 dependency. Composition tests check nominal mismatch, explicit adapters, both
 identity laws and associativity over all sixteen states. Flattening collisions
 on both interfaces are rejected. Bounded folds check index values through 255,
-zero iterations and accumulator behavior; the processor and set exercise struct
+zero iterations and accumulator behavior; the set example exercises struct
 accumulators. Invalid bit/slice/concat bounds fail during capture.
 
 A macro unit test checks mutation/reference/assignment rejection, invalid
@@ -205,13 +109,9 @@ handling and arm order were each applied and each made a test fail. Macro unit
 tests and compile-fail doctests cover rejected forms (run-time `[]`, guards,
 duplicate discriminants; field-carrying enums are now supported, see below).
 Constant folding changes generated netlists, not behavior: the full workspace
-suite, including the 25 processor tests, passes with it, and
-`scripts/processor_migration_equiv.sh` (Yosys 0.70 `equiv_simple`) proves the
-folded processor next-state HDL equivalent to the pre-migration baseline
-(122 of 122 `$equiv` cells proven).
+suite passes with it.
 
-The [migration audit](pure_functions.md) records baseline and current evidence.
-The integer processor reference and protocol oracle logic are preserved.
+The [migration audit](pure_functions.md) records the migration gates.
 
 ## Enums with fields (2026-11-21)
 
@@ -478,28 +378,18 @@ passes, and arty_ethernet's trader core generates byte-identical Verilog.
 The GitHub workflow installs Icarus, checks formatting and Clippy, runs workspace
 tests, and emits the HDL example. No remote CI execution is claimed.
 
-## Limits and retired coverage
-
-The earlier RHDL ISA, processor, timed frontend, and processor backend were
-removed, along with their tests. The new library example above has its own
-verification. Historical processor/waveform results are not active bitlogic
-coverage. See [project history](history.md).
+## Limits
 
 There is no native/IR-to-HDL formal proof, full-corner/chip signoff, FPGA fit,
-board test, CDC integration or electrical validation. The routed SKY130 block and
-scoped mapped-netlist comparison above do not remove those limitations. Icarus
-provides functional simulation and OpenROAD supplies the recorded block timing;
-neither establishes correctness for every possible source program or target.
+board test or electrical validation. Icarus provides functional simulation; it
+does not establish correctness for every possible source program or target.
 
 ## Example artifact export (2026-11-09)
 
 The examples accept no arguments and write all outputs into retained random
 `/tmp` folders. `tests/artifacts.rs` checks distinct persistent directories,
 Verilog fidelity, SVG interface labels, mux operand connectivity and an aliased
-output in the complete Mermaid circuit graph. All four exported HDL modules
-and the processor's separate/combined wrapper files are elaborated with Icarus
-in the local acceptance check. The updated generic mapped regression and 122-bit migration equivalence proof
-also pass. Prior physical evidence and hashes describe the earlier source
-snapshots; the physical flow was not rerun for this artifact export change. The Makefile,
-SKY130 script and migration-equivalence script now consume generated files.
+output in the complete Mermaid circuit graph. All exported HDL modules are
+elaborated with Icarus in the local acceptance check. The Makefile consumes the
+generated files.
 See [artifact contents and commands](example_artifacts.md).

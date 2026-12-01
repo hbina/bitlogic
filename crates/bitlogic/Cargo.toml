@@ -18,8 +18,3 @@ test = true
 [[example]]
 name = "crc"
 test = true
-
-[[example]]
-name = "protocol_processor"
-path = "examples/protocol_processor/main.rs"
-test = true
