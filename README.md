@@ -122,6 +122,7 @@ The examples export artifacts without arguments.
 - [x] Store enums with fields as tagged unions (shared payload, don't-care padding, tag-aware `==`).
 - [ ] Extend the supported Rust subset and composition ergonomics.
 - [ ] Extend formal checking to frontend semantics and add optimization passes.
+- [ ] Rate-driven compilation: plain Rust plus declared clocks, with memory mapping, pipelining, sharing and clock crossings chosen by the compiler ([design proposal](docs/rate_driven_compilation.md)).
 
 ## Limits
 
