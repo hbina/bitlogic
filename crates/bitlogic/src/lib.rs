@@ -297,6 +297,7 @@
 mod ir;
 pub mod pipeline;
 pub mod system;
+mod text;
 mod value;
 pub use bitlogic_macros::{LogicValue, fixed_map, fixed_set, logic, system};
 pub use system::{Evaluate, Interpreted, LogicFn, Memory, Native};

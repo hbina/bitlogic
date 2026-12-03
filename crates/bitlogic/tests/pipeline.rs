@@ -379,3 +379,23 @@ fn a_unit_without_multiplies_is_unchanged() {
     }
     assert_eq!(core.mac.steps.get(), 10);
 }
+
+/// A pipelined unit is printed with its step function's field names: its
+/// state comes from and returns to its register, its params feed it, and the
+/// graph shows the pipeline registers and the added stall and hold ports.
+#[test]
+fn ir_printers_name_a_pipelined_units_fields() {
+    let text = piped::ir_text().unwrap();
+    assert!(text.contains("= input state."), "{text}");
+    assert!(text.contains("= reg %"), "{text}");
+    assert!(text.contains("output bitlogic_stall = %"), "{text}");
+    let chart = piped::design().unwrap().to_mermaid(None).unwrap();
+    assert!(chart.contains("state__mac -->|\"state."), "{chart}");
+    assert!(chart.contains(" ==>|next| state__mac"), "{chart}");
+    let boxed = piped::design().unwrap().to_mermaid(Some(&[])).unwrap();
+    assert!(
+        boxed.contains("state__mac -->|\"state\"| mac__box"),
+        "{boxed}"
+    );
+    assert!(boxed.contains("mac__box ==>|next| state__mac"), "{boxed}");
+}

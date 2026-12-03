@@ -34,3 +34,7 @@ iverilog -g2012 -s crc4 -o /tmp/crc4.vvp "$artifacts/crc4.v"
 ```
 
 `make emit` and `make example` export the select example.
+
+`ir` prints a `system!`'s IR to standard output instead of writing files:
+`cargo run --example ir -- [text|structure|mermaid [unit...]]`; see the
+[IR guide](ir.md).
