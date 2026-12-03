@@ -1,7 +1,8 @@
 # Rate-driven compilation: design direction
 
-Status: proposal, 2026-12-01. Nothing here is implemented. This document
-records the direction agreed in discussion and the questions still open.
+Status: proposal, 2026-12-01; phase 1 (the resource estimate) partly done
+2026-12-02, see [estimate](estimate.md). This document records the direction
+agreed in discussion and the questions still open.
 
 ## Summary
 
@@ -294,7 +295,7 @@ The approach stays close to today's:
 
 | Phase | Work | Acceptance |
 |---|---|---|
-| 1 | Resource and timing estimator | Estimates within a stated tolerance of Vivado on existing `arty_ethernet` builds |
+| 1 | Resource and timing estimator | Estimates within a stated tolerance of Vivado on existing `arty_ethernet` builds. Resources done 2026-12-02 (totals within 5%, single units −30% to +122%, [estimate](estimate.md)); timing open |
 | 2 | Structured array operations in the IR; memory mapping | Existing RAM/ROM scenarios rewritten as arrays pass under every legal mapping; a migrated project uses no more block RAM/LUTs than today |
 | 3 | Rate/latency contract, boundary clocks, crossing inference | Shifted-stream equivalence with related and unrelated clocks; generated CDC constraints pass Vivado `report_cdc` |
 | 4 | Automatic pipelining and resource sharing | Designs that fail timing or do not fit today close on the Arty |

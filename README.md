@@ -9,6 +9,8 @@ it (such as a DRAM controller) into a system of one or more clock domains,
 with declared crossings between them, and generates both its cycle model and
 its Verilog (with synchronizers and timing constraints); clock generation,
 reset sequencing and pad integration belong in the user's top module.
+`Logic::estimate` and `Design::estimate` predict the Xilinx 7-series resources
+a graph or a whole system will use, in seconds, without running Vivado.
 `Logic::to_text`, `Design::to_text` (`my_system::ir_text()`) and
 `Design::to_mermaid` print the IR a function or a whole `system!` became.
 
@@ -44,6 +46,7 @@ cargo test --workspace --locked
 cargo run --locked -p bitlogic --example emit
 cargo run --locked -p bitlogic --example set
 cargo run --locked -p bitlogic --example crc
+cargo run --locked -p bitlogic --example estimate_operators
 cargo run --locked -p bitlogic --example ir -- [text|structure|mermaid [unit...]]
 make check
 make emit
@@ -93,6 +96,7 @@ composition and all examples are migrated.
 | Clocked systems (`system!`) | Verified | One declaration of params, registered/unregistered inputs, RAMs, ROMs, units and outputs generates a typed cycle model (`clock`, `reset`) and Verilog (core, unit wrappers, ROMs, RAM); `tests/system.rs`: a producer/consumer pair through a RAM plus a ROM matches an independent integer model and the IR for 3,000 cycles and Icarus for 1,500 cycles, including mid-run resets and same-address read/write collisions (its RAM declared `style = distributed`, a LUT RAM with the read register in the fabric; `block` and the default leave the choice to Vivado's `ram_style`); ROMs take the same `style` as Vivado's `rom_style` on the read register (`rom_style_marks_the_read_register`: the attribute only where declared, the cycle model and Icarus equal to the unstyled system's for 1,500 cycles; in arty_ethernet's `bytelm`, Vivado 2025.2, xc7a100t, `style = block` moved a 384x1024 and a 4096x24 ROM that synthesis had built from LUTs into block RAM); 22 rejected declarations; clock domains (`tests/clocks.rs`): a FIFO across 10 ns and 13.7 ns clocks with Gray pointers both ways, a level flag, a dual-clock RAM and a ROM keeps the produced sequence exactly with and without synchronizer noise, matches the IR edge by edge, and matches Icarus with two real clocks on all 3,000 edges; a Gray-crossed pointer always arrives as a value it held while a bit-by-bit one tears under noise; a Gray source that jumps stops the model; the generated constraints applied in Vivado (datapath-only maximum delays, bus skew, `report_cdc` with no unsafe crossing); 17 rejected clocked declarations; two injected bugs (one synchronizer flip-flop, RAM written on the read clock) caught; seven injected backend/macro bugs caught, two unobservable after reset; replaces arty_ethernet's hand-written core with identical outputs (see [verification](docs/verification.md#clocked-systems-2026-11-19)) |
 | System ports | Verified | `port p: Req => Rsp` with `request`/`respond` connections: request and response channels with valid/ready handshakes to the outside, unregistered into units; cycle model with a pluggable `Responder` (`Unconnected`, `InOrder` with depth and latency) and a `PortCycle` record per port; `tests/ports.rs`: a read-modify-write client over an external memory matches a sequential loop under 24 trials of random depth 1..=4, latency up to 24 and random two-sided stalls, the IR model equals native, and the Verilog matches the cycle model under Icarus for 2,000 cycles with the other side replayed; 12 rejected declarations; three injected bugs caught (see [ports](docs/bitlogic.md#ports), [verification](docs/verification.md#ports-2026-11-23)); no board evidence |
 | Pipelined units | Partial | `unit ..., pipeline` ([docs](docs/bitlogic.md#pipelined-units)): one rule, a register on each multiply operand and product; the unit holds its state for the register depth, only while the derived stall condition holds. `tests/pipeline.rs`: the same step function with and without `pipeline` gives the same 500+ products while the pipelined `Mult` phase takes 3 cycles; `Native`, `Interpreted` and Icarus agree for 2,000 cycles with resets; registers fed by a changing input, or reaching a non-state output, are refused; a unit without multiplies is unchanged. arty_ethernet trader engine (two 48×8 products, Vivado 2025.2, xc7a100t, 100 MHz): derived condition `state.phase.tag == 3` (`Decide`), latency 2; six DSP48E1s with AREG/BREG and PREG absorbed; worst path through them +1.25 ns (−1.47 ns with the products combinational), core clock WNS +0.174 ns (worst path outside the engine); the hold is folded into each state field's own keep mux, so the build uses 10,063 synthesized LUTs and 10,142 flip-flops against 10,102 and 10,106 for the shift-and-add version on master (a shared hold enable cost 12,353 and 10,766). The cycle model's stall check reads only the inputs the condition uses and reuses its result while the state is unchanged; the trader's reference comparison takes 735 s against 708 s without `pipeline`. On the board (Arty A7-100T, 2026-11-27): the 16 hardware tests, ping and six capture replays pass, every decision equal to the reference in order. One rule only |
+| Resource estimate | Partial | `Logic::estimate` / `Design::estimate` ([docs](docs/estimate.md)): LUTs, LUT RAM, flip-flops, CARRY4s, DSPs and block RAM per unit and memory, from a whole-design bit netlist swept like synthesis (constant, duplicate and unread registers; clock enables; DSP register absorption) and covered by a 6-input LUT mapper with MUXF7/F8 and LUT6_2 pairing. Against Vivado 2025.2 out-of-context synthesis (xc7a100t, 2026-12-02): all five arty_ethernet designs LUTs +2.5%, LUT RAM +3.5%, flip-flops +4.2%, DSPs and block RAM exact (82, 322 tiles); single units −30% to +122% in LUTs; 40 operator benchmarks (`make estimate-operators`) exact for adders, comparisons and most muxes. `tests/estimate.rs`: 20 hand-counted cases; 300 random graphs' bit netlists simulated against the IR interpreter (two injected bugs caught). Timing (`levels`, `delay_ns`) not calibrated; no board or routed-design evidence |
 | Constant folding | Verified | Operations on constants become constants, identical operations share a node, constant-condition, equal-operand and don't-care-operand muxes disappear, muxes of concatenations split at part boundaries, slices fold through concatenations and adjacent slices rejoin, and `match`es over distinct constants mux only arms that differ, while graphs are built (tests/logic.rs fold test; tests/adts.rs node counts: rebuilding a data enum muxes only the tag, and a field shared by two variants moves with no mux); constant array indexes build no muxes (tests/arrays.rs); full workspace suite passes unchanged |
 | Multiplication and signed values | Verified | `*` (wrapping), `mul_wide`/`smul_wide` (full unsigned/two's complement products), signed `slt`/`sle`/`sgt`/`sge` and arithmetic `sar` ([docs](docs/bitlogic.md#multiplication-and-signed-values)); `tests/mul.rs`: 800 random 25×18, 16-bit, 64-bit and 1-bit cases biased to 0, ±1 and the extremes match an `i128` oracle in native Rust, the IR and Icarus; 400 100-bit and 64×60 cases likewise; 2048×2048 → 4096-bit products checked by identity; `bitvec` multiply against `u128` at widths 1..=128. Vivado 2025.2 out of context (xc7a100t, 10 ns): a 25×18 signed product is one DSP48E1 with no LUTs, the wrapper's operand and product registers absorbed (AREG/BREG/PREG; MREG too with a second stage), pulse-width slack 6.1 ns; a 48×32 product is six DSP48E1s and 107 LUTs, +4.3 ns. No board evidence |
 | Bit-vector IR and composition | Verified | Independent truth tables, all eleven three-bit binary operations, composition identities, port-shape/value errors, and width boundaries in integration tests; values up to 4096 bits (`tests/wide.rs`: 600 random 100/200-bit cases of arithmetic, comparison, shifts, concat and slice across word boundaries match a `u128` oracle in native Rust, the IR and Icarus; a 96-bit `system!` register and parameter simulate in the cycle model and Icarus) |
@@ -103,7 +107,7 @@ composition and all examples are migrated.
 | Fixed-width CRC example | Verified | `cargo test --locked -p bitlogic --example crc`: native Rust, IR and generated HDL under Icarus match independent polynomial division for 4,131 four-byte messages, including every single-bit input; finite functional evidence |
 | Example artifact export | Verified | All three examples emit Verilog, SVG and full Mermaid graphs into unique persistent `/tmp` directories; bundle connectivity test and Icarus elaboration of exported modules/wrappers |
 
-`cargo test --workspace --locked`: **84 tests and 28 doctests pass** (21 compile-fail).
+`cargo test --workspace --locked`: **105 tests and 28 doctests pass** (21 compile-fail).
 `cargo fmt --all --check`, Clippy with warnings denied, and `make emit example`
 pass locally. CI runs the same Rust and HDL checks; no remote execution is claimed.
 Exact scope is in [verification](docs/verification.md).
@@ -131,6 +135,7 @@ The examples export artifacts without arguments.
 - [ ] Extend the supported Rust subset and composition ergonomics.
 - [ ] Extend formal checking to frontend semantics and add optimization passes.
 - [ ] Rate-driven compilation: plain Rust plus declared clocks, with memory mapping, pipelining, sharing and clock crossings chosen by the compiler ([design proposal](docs/rate_driven_compilation.md)).
+  - [ ] Phase 1: resource and timing estimate. Resources calibrated against Vivado ([estimate](docs/estimate.md)); timing not yet.
 
 ## Limits
 
@@ -198,5 +203,9 @@ The CRC example handles exactly four bytes with one fixed CRC variant; it has no
 streaming interface or checksum comparison. No CRC synthesis area or timing
 measurements are claimed.
 
+The resource estimate is an estimate: per-unit LUT counts differ from Vivado
+by up to −30%/+122% on arty_ethernet, its timing figures are uncalibrated, and
+SRL inference, FSM re-encoding, retiming and place-and-route effects are not
+modeled ([estimate limits](docs/estimate.md#limits)).
 No FPGA fit, foundry-deck DRC/LVS, power signoff, board test or manufactured
 hardware validation is claimed.

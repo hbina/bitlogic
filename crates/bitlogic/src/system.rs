@@ -17,7 +17,7 @@ use crate::value::Schema;
 use crate::{BitVec, Error, Logic, LogicValue};
 use std::any::TypeId;
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt::Write;
 
 fn fail<T>(message: impl Into<String>) -> Result<T, Error> {
@@ -816,6 +816,9 @@ pub struct Design {
     pub crossings: Vec<CrossSpec>,
 }
 
+/// Step-function port names and the core signals they connect to.
+pub(crate) type Wiring = BTreeMap<String, String>;
+
 /// A structured value in the generated core: its schema and one Verilog
 /// expression per leaf.
 #[derive(Clone)]
@@ -1011,6 +1014,50 @@ fn state_output(port: &str) -> Option<String> {
 
 impl Design {
     /// The value a source refers to, in the core module's signal names.
+    pub(crate) fn source_names(&self, source: &Source, what: &str) -> Result<Vec<String>, Error> {
+        Ok(self.source(source, what)?.signals)
+    }
+
+    /// Each state leaf of unit `u`: its step-function port, the core signal
+    /// that holds it, and its width.
+    pub(crate) fn state_ports(&self, u: &UnitSpec) -> Result<Vec<(String, String, u16)>, Error> {
+        let (state, _) = self.unit(u.name, u.name)?;
+        let (ports, _) = self.unit_ports(u)?;
+        Ok(ports
+            .into_iter()
+            .zip(state.signals.iter().cloned())
+            .zip(state.widths()?)
+            .map(|((p, s), w)| (p, s, w))
+            .collect())
+    }
+
+    /// The core signal each non-state input port of unit `u` reads, by port
+    /// name, and the core signal of each non-state output port.
+    pub(crate) fn unit_wiring(&self, u: &UnitSpec) -> Result<(Wiring, Wiring), Error> {
+        let (input, outputs) = unit_values(u)?;
+        let Schema::Struct { fields, .. } = &input.schema else {
+            return fail(format!("unit `{}`: input must be a struct", u.name));
+        };
+        let mut ins = BTreeMap::new();
+        for (field, _) in fields.iter().filter(|(f, _)| f != STATE) {
+            let what = format!("unit `{}` field `{field}`", u.name);
+            let Some((_, source)) = u.connections.iter().find(|(f, _)| f == field) else {
+                return fail(format!("{what}: needs exactly one connection"));
+            };
+            let port = input.select(&[field], &what)?;
+            let value = self.source(source, &what)?;
+            for (p, v) in port.signals.iter().zip(&value.signals) {
+                ins.insert(p.clone(), v.clone());
+            }
+        }
+        let outs = outputs
+            .signals
+            .iter()
+            .map(|p| (p.clone(), format!("{}_o_{p}", u.name)))
+            .collect();
+        Ok((ins, outs))
+    }
+
     fn source(&self, source: &Source, what: &str) -> Result<Value, Error> {
         let (base, path) = match source {
             Source::Param { name, path } => {
@@ -1739,6 +1786,21 @@ impl Design {
 
 /// A port's request (`req`) or response (`rsp`) leaves: `<port>_<dir>` for a
 /// scalar, else `<port>_<dir>_<path>`.
+/// A port's leaf signal names in the core (see [`port_value`]).
+pub(crate) fn port_signals(p: &PortSpec, dir: &str, schema: &Schema) -> Vec<String> {
+    port_value(p, dir, schema).signals
+}
+
+/// A param's leaf signal names in the core.
+pub(crate) fn param_signals(p: &ParamSpec) -> Vec<String> {
+    param_value(p).signals
+}
+
+/// An input's leaf signal names as units read them (after any register).
+pub(crate) fn input_signals(i: &InputSpec) -> Vec<String> {
+    input_value(i).signals
+}
+
 fn port_value(p: &PortSpec, dir: &str, schema: &Schema) -> Value {
     Value::named(schema.clone(), |path| {
         leaf_name(&format!("{}_{dir}", p.name), path)

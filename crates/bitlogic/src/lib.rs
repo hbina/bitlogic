@@ -294,6 +294,7 @@
 //! #[derive(LogicValue)] struct Tuple(bool);
 //! ```
 
+pub mod estimate;
 mod ir;
 pub mod pipeline;
 pub mod system;

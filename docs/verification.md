@@ -372,6 +372,32 @@ synchronizer of one flip-flop instead of two, and a dual-clock RAM written
 on its read clock. The one-clock path is unchanged: every earlier test
 passes, and arty_ethernet's trader core generates byte-identical Verilog.
 
+## Resource estimate (2026-12-02)
+
+`tests/estimate.rs` has 20 cases whose LUT, CARRY4, DSP, flip-flop and
+block RAM counts are worked out by hand from the 7-series primitives: LUT
+trees for 6, 7 and 36 inputs, bitwise logic, 4:1 and 8:1 muxes (the latter
+with MUXF7), adders on carry chains with and without operand logic, adding
+zero, equality of 12 bits with a variable and with a constant, magnitude
+comparison, five multiplication sizes split into DSPs, unused logic,
+redundant logic, LUT6_2 pairing, a unit whose constant, self-holding and
+unread registers are removed (conservative and optimistic), a unit whose
+holds become clock enables, and block RAM / LUT RAM tiling and default
+styles. A unit test in `src/estimate.rs` expands 300 random graphs (bitwise
+operations, muxes, equality with variables and constants, shifts) into the bit
+netlist, simulates each on 16 random inputs and requires the IR interpreter's
+value; ignoring a literal's complement in the small-function tables, or
+dropping the low index bits when a variable is removed, each make it fail.
+
+Against Vivado 2025.2 (out-of-context synthesis and `opt_design`,
+xc7a100ticsg324-1L, `report_utilization` counts): 40 operator modules from
+`make estimate-operators`, and the five arty_ethernet designs with 34 unit
+instances. Totals: LUTs 44,365 against 43,297 (+2.5%), LUT RAM +3.5%,
+flip-flops +4.2%, DSPs 82 and block RAM 322 tiles exactly; single units −30%
+to +122% in LUTs. Exact numbers, the method and the limits are in the
+[estimate guide](estimate.md). Timing estimates are not compared with
+Vivado; nothing here is routed or tested on a board.
+
 ## IR printer (2026-12-02)
 
 `ir_text_and_mermaid_show_the_whole_system` (`tests/system.rs`) prints the

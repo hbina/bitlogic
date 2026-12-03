@@ -35,6 +35,11 @@ iverilog -g2012 -s crc4 -o /tmp/crc4.vvp "$artifacts/crc4.v"
 
 `make emit` and `make example` export the select example.
 
+`estimate_operators` is different: it writes 40 small operator modules,
+`list.txt` and their resource estimates (`estimate.tsv`) into a new
+`/tmp/bitlogic-estimate-operators-*` folder for `make estimate-operators`,
+which synthesizes them in Vivado; see the [estimate guide](estimate.md).
+
 `ir` prints a `system!`'s IR to standard output instead of writing files:
 `cargo run --example ir -- [text|structure|mermaid [unit...]]`; see the
 [IR guide](ir.md).
