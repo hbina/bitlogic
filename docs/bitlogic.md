@@ -413,6 +413,23 @@ no combinational path crosses between them. Combinational unit outputs drive
 memory ports and `registered` outputs. Memories are read-first with one cycle of
 read latency; a ROM has a read port only.
 
+Only the functions named in `unit` items get a state register: one per unit,
+written with the whole next state on every edge (a field the step function
+returns unchanged keeps its value). Any other `#[logic]` function a step
+function calls is pure and is inlined into the caller's graph, with no
+register, clock or module boundary of its own. A `#[logic]` function used
+outside `system!` is combinational logic only; a field named `state` in its
+input or output means nothing until a `unit` item feeds it back.
+
+A read takes two cycles of the reading unit. In cycle t the unit outputs an
+address on a combinational field, the `read` item's port; at the edge the
+memory loads that word into its read register; in cycle t+1 the unit sees it
+as `m.rdata`. A write to the same address at the same edge is not seen
+(read-first). A step function therefore issues the address in one state and
+uses the data in the next: `consume` above addresses slot `rd` in `Idle` and
+adds `ring.rdata` in `Wait`. Each memory has one write port and one read
+port; a second reader needs a second memory written with the same signals.
+
 A RAM or a ROM may end with `, style = distributed` or `, style = block`
 (`ram ring: Bits<8>, addr_bits = 4, style = distributed;`, `rom w: Bits<512>,
 addr_bits = 12, contents = words(), style = block;`): Vivado's `ram_style` on
@@ -573,6 +590,26 @@ another:
 Either is a register in the source domain, then two synchronizer flip-flops
 in the destination domain, which sees the second: a value arrives one source
 edge and two destination edges after it is set.
+
+In the `fifo` system above, the RAM and the two Gray pointers make a
+first-in first-out queue from domain `a` to domain `b`:
+
+1. In an `a` cycle where `go` holds and the ring is not full, `prod` drives
+   `we`, `waddr = wr` and `wdata`; at the edge the `write ring` port stores
+   the word and `prod.state.wr` advances by one.
+2. `wr_b` carries the new `wr` into `b`: it reaches `cons` one `a` edge and
+   two `b` edges later, so the word is already in the RAM when `cons` learns
+   of it. Because `wr` moves by one per edge, `gray` delivers either the old
+   or the new count, never a mixture.
+3. `cons` compares `wr_b` with its own `rd`. If they differ it drives
+   `raddr = rd` (`Idle`), the `read ring` port loads the word at the next `b`
+   edge, and `cons` adds `ring.rdata` and advances `rd` (`Wait`).
+4. `rd_a` carries `rd` back into `a`, and `prod` treats the ring as full
+   while `wr + 1 == rd_a`. `rd_a` lags `cons.state.rd`, so `prod` may see
+   less room than there is, never more.
+
+Because each side sees only a delayed copy of the other's pointer, the
+queue is safe for any ratio of the two clocks.
 
 The cycle model gains `enum Clock` (`Clock::ALL`, `name`, `period_ns`,
 `schedule(ppm)`); `Core::new` resets every domain twice, `tick(clock,
