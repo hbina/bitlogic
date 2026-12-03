@@ -1537,6 +1537,12 @@ pub fn expand(spec: Spec) -> syn::Result<Tokens> {
                 })
             }
 
+            /// This system's IR as text: its structure, then each unit's
+            /// dataflow graph (see `Design::to_text`).
+            pub fn ir_text() -> ::std::result::Result<::std::string::String, ::bitlogic::Error> {
+                design()?.to_text()
+            }
+
             /// Every generated Verilog file as `(file name, contents)`.
             pub fn verilog() -> ::std::result::Result<::std::vec::Vec<(::std::string::String, ::std::string::String)>, ::bitlogic::Error> {
                 design()?.verilog()

@@ -507,3 +507,84 @@ fn design_checks_widths_and_reset_values() {
     assert_eq!(design.params[0].default, [0, 0]);
     assert_eq!(pipe::design().unwrap().params[0].default, [3, 1]);
 }
+
+/// The IR printers: the structure names every element and connection, each
+/// unit's graph defines a node before any node reads it, and the
+/// Mermaid chart has a subgraph per unit and the memory edges between them.
+#[test]
+fn ir_text_and_mermaid_show_the_whole_system() {
+    let text = pipe::ir_text().unwrap();
+    for line in [
+        "system pipe",
+        "  param cfg: ",
+        "  input ctl: ",
+        "  ram ring: Bits<8> x 16 words (addr_bits 4), style distributed, read latency 1",
+        "  rom scale: Bits<6> x 8 words (addr_bits 3), style auto, read latency 1",
+        "    contents [3, 1, 4, 1, 5, 9, 2, 6]",
+        "    in rd <- cons.state.rd (state register)",
+        "    in data <- ring.rdata (read register)",
+        "  write ring: enable prod.we (combinational), address prod.waddr (combinational), data prod.wdata (combinational)",
+        "  read scale: address cons.rom_addr (combinational) -> scale.rdata next cycle",
+        "  output odd: bool = cons.odd (combinational), registered",
+        "unit prod step function",
+        "unit cons step function",
+    ] {
+        assert!(
+            text.lines().any(|l| l.starts_with(line)),
+            "missing {line:?} in\n{text}"
+        );
+    }
+    // Within each unit, operands are defined above their readers.
+    for unit in text.split("\nunit ").skip(1) {
+        let mut defined = std::collections::BTreeSet::new();
+        for line in unit.lines().skip(2) {
+            let line = line.trim();
+            let (head, body) = match line.split_once(" = ") {
+                Some((h, b)) if h.starts_with('%') => (Some(h), b),
+                _ => (None, line),
+            };
+            for word in body.split(|c: char| !(c == '%' || c.is_ascii_digit())) {
+                if let Some(n) = word.strip_prefix('%') {
+                    assert!(defined.contains(n), "%{n} read before defined: {line}");
+                }
+            }
+            if let Some(h) = head {
+                defined.insert(h[1..h.find(':').unwrap()].to_owned());
+            }
+        }
+        assert!(defined.len() > 10, "unit graph too small:\n{unit}");
+    }
+    let chart = pipe::design().unwrap().to_mermaid(None).unwrap();
+    assert!(chart.contains("\nflowchart LR\n"), "{chart}");
+    assert_eq!(chart.matches("\n  subgraph unit__").count(), 2);
+    assert_eq!(chart.matches("\n  end\n").count(), 2);
+    assert!(
+        chart.contains("  memory__ring -->|\"data\"| cons__n_"),
+        "{chart}"
+    );
+    assert!(
+        chart.contains("-->|\"write data\"| memory__ring"),
+        "{chart}"
+    );
+    assert!(chart.contains(" ==>|next| state__prod"), "{chart}");
+    // Every edge joins declared nodes.
+    let declared: std::collections::BTreeSet<&str> = chart
+        .lines()
+        .filter(|l| !l.contains("-->") && !l.contains("==>"))
+        .filter_map(|l| {
+            let l = l.trim();
+            let end = l.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))?;
+            (end > 0).then_some(&l[..end])
+        })
+        .collect();
+    for line in chart
+        .lines()
+        .filter(|l| l.contains("-->") || l.contains("==>"))
+    {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let (from, to) = (words[0], words[words.len() - 1]);
+        assert!(declared.contains(from) && declared.contains(to), "{line}");
+    }
+    let boxed = pipe::design().unwrap().to_mermaid(Some(&["cons"])).unwrap();
+    assert!(boxed.contains("    prod__box[\""), "{boxed}");
+}

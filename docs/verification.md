@@ -372,6 +372,19 @@ synchronizer of one flip-flop instead of two, and a dual-clock RAM written
 on its read clock. The one-clock path is unchanged: every earlier test
 passes, and arty_ethernet's trader core generates byte-identical Verilog.
 
+## IR printer (2026-12-02)
+
+`ir_text_and_mermaid_show_the_whole_system` (`tests/system.rs`) prints the
+two-unit `pipe` system and requires every element and connection line, that
+each unit's graph defines a node before any node reads it, two Mermaid
+subgraphs, the edges from `ring` into `cons` and from `prod` into `ring`'s
+write data, the thick next-state edge into `prod`'s register, that every
+edge joins declared nodes, and a single box for a unit left out of the
+drawing. The doctest in `text.rs` checks an add and a mux in
+`Logic::to_text` and a mux edge in `Logic::to_mermaid`. All five
+arty_ethernet designs were printed (3,149 to 11,617 lines of text); no
+chart has been rendered by Mermaid itself.
+
 ## Build and CI
 
 `make emit` writes `build/select_logic.v`; `make example` prints the HDL example.

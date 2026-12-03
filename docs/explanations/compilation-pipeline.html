@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Bitlogic compiles a design</title>
+<style>
+:root { color-scheme:light; --ink:#1c2928; --muted:#455c58; --paper:#fbfaf5; --line:#a9c0b9; --teal:#114e47; --tint:#eaf3ef; --warm:#f6efdf; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font:1.05rem/1.6 system-ui,sans-serif; }
+main { width:min(100% - 2rem, 58rem); margin:0 auto; padding:3rem 0 4rem; }
+header { padding-bottom:1.35rem; border-bottom:2px solid var(--teal); }
+h1,h2,h3 { line-height:1.15; text-wrap:balance; }
+h1 { margin:.2rem 0 1rem; font:clamp(2.3rem,7vw,4.15rem)/1.04 Georgia,serif; }
+h2 { margin:0 0 .8rem; font:clamp(1.65rem,4vw,2.25rem)/1.12 Georgia,serif; }
+h3 { font-size:1.08rem; margin:.95rem 0 .45rem; }
+p { margin:.55rem 0; max-width:72ch; }
+.lead { font-size:1.16rem; }
+section { margin-top:2.3rem; }
+figure { margin:1rem 0; }
+figcaption,.source { color:var(--muted); font-size:.91rem; margin:.65rem 0; }
+a { color:#105b55; text-underline-offset:.17em; }
+a:focus-visible { outline:2px solid var(--teal); outline-offset:3px; }
+code { font:.90em/1.5 ui-monospace,monospace; }
+pre { background:#1c302d; color:#f6faf7; border-radius:.5rem; padding:1rem; overflow:auto; line-height:1.4; }
+.flow { list-style:none; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1.55rem; padding:0; margin:0; }
+.flow li { position:relative; border:1px solid var(--line); border-radius:.55rem; padding:.8rem; background:var(--tint); font-size:.94rem; }
+.flow li strong { display:block; color:var(--teal); margin-bottom:.25rem; }
+.flow li:not(:last-child)::after { content:"→"; position:absolute; inset-inline-end:-1.33rem; top:calc(50% - .8em); color:var(--teal); font-weight:700; }
+.flow.proposed li { background:var(--warm); }
+.branches,.targets { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; margin-top:.8rem; }
+.branches > div,.targets > div { border-inline-start:3px solid var(--line); padding:.35rem .8rem; }
+.branches h3,.targets h3 { margin:.15rem 0 .35rem; }
+table { width:100%; border-collapse:collapse; font-size:.95rem; }
+th,td { padding:.54rem .65rem; text-align:left; border-bottom:1px solid var(--line); }
+thead th { background:var(--tint); }
+.illustration { color:var(--muted); font-size:.92rem; }
+@media(max-width:640px) {
+  main { padding-top:1.75rem; }
+  .flow { grid-template-columns:1fr; gap:1.25rem; }
+  .flow li:not(:last-child)::after { content:"↓"; inset-inline-end:auto; inset-inline-start:1rem; top:100%; }
+  .branches,.targets { grid-template-columns:1fr; }
+  th,td { padding:.4rem; }
+}
+@media print {
+  main { width:100%; padding:0; }
+  figure,pre,table { break-inside:avoid; }
+  a { color:inherit; }
+  pre { background:white; color:black; border:1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>How Bitlogic compiles a design</h1>
+  <p class="lead">Bitlogic turns a Rust step function into a graph of fixed-width operations. Today, <code>system!</code> uses the hardware choices in its declarations to turn those graphs into a clocked circuit. The rate-driven proposal would let the compiler choose the hardware for each target.</p>
+  <p class="source"><a href="../../README.md">Bitlogic overview</a> · <a href="../rate_driven_compilation.md#summary">Rate-driven proposal</a></p>
+</header>
+
+<section aria-labelledby="current">
+  <h2 id="current">The current pipeline</h2>
+  <figure>
+    <ol class="flow" role="list" aria-label="Current compilation stages in order">
+      <li><strong>Rust function</strong><code>#[logic]</code> keeps the native function and generates <code>step::ir()</code>.</li>
+      <li><strong>Typed graph</strong><code>step::ir()</code> builds the intermediate representation (IR). Nodes carry operations and bit widths.</li>
+      <li><strong>Clocked design</strong><code>system!</code> combines unit graphs with the declared state, memories, clocks, ports, and crossings.</li>
+      <li><strong>Verilog files</strong><code>Design::verilog()</code> emits the connected modules and clock-domain crossing constraints as applicable.</li>
+    </ol>
+    <figcaption>The graph describes what to compute. The system declarations specify how the units connect and when they run. A single graph can also emit combinational Verilog through <code>Logic::to_verilog()</code>.</figcaption>
+  </figure>
+  <div class="branches">
+    <div><h3>Run the design in software</h3><p>Call the native Rust function or interpret its graph. The <code>system!</code> cycle model runs the same units as a clocked system.</p></div>
+    <div><h3>Inspect the intermediate representation</h3><p>Print a function or clocked system as text or Mermaid. A system view shows how the unit graphs connect to registers, memories, and ports.</p></div>
+  </div>
+  <p>Today’s optional <code>, pipeline</code> rewrite puts registers around a multiply in an eligible unit. The unit holds its state while it waits for the new result. The rewrite follows a fixed rule and has no timing model.</p>
+  <p class="source"><a href="../../crates/bitlogic-macros/src/lib.rs#L898">Function macro</a> · <a href="../../crates/bitlogic/src/system.rs#L1229">System emitter</a> · <a href="../../crates/bitlogic/src/pipeline.rs#L1">Multiply rewrite</a> · <a href="../ir.md">IR guide</a></p>
+</section>
+
+<section aria-labelledby="proposed">
+  <h2 id="proposed">The proposed target-aware pipeline</h2>
+  <figure>
+    <ol class="flow proposed" role="list" aria-label="Proposed compilation stages in order">
+      <li><strong>Keep operations intact</strong>Carry array reads, array writes, multiplies, and their dependencies into the IR.</li>
+      <li><strong>Get target choices</strong>The target supplies legal implementations and estimates for latency, timing, and resources.</li>
+      <li><strong>Map and schedule</strong>Pick implementations and assign cycles. Check the required sample rate and any output latency bound.</li>
+      <li><strong>Emit and measure</strong>Emit hardware, constraints, and reported latencies. Target tools supply timing and resource reports for feedback.</li>
+    </ol>
+    <figcaption>This is the proposed compiler. Its mapping and scheduling stages can revisit a choice if the schedule fails or implementation reports show a timing or resource problem.</figcaption>
+  </figure>
+  <p>The Rust step defines the values and their order. The pin clocks define how often values must enter and leave. The compiler can add registers, share an operator across cycles, or insert a circuit that moves values between clock domains. If no schedule meets the contract, it should identify the limiting operation, memory, or dependency.</p>
+  <p class="source"><a href="../rate_driven_compilation.md#semantics-contract">Pin contract</a> · <a href="../rate_driven_compilation.md#intermediate-representation">IR changes</a> · <a href="../rate_driven_compilation.md#passes">Proposed passes</a></p>
+</section>
+
+<section aria-labelledby="example">
+  <h2 id="example">Follow one buffer through both pipelines</h2>
+  <p>Each step reads a byte at <code>rd</code>, writes a new byte at <code>wr</code>, and returns the byte it read. The following fragment shows the order of operations inside a Rust step.</p>
+  <pre><code>let sample = state.buffer.at(rd);
+let next_buffer = state.buffer.set(wr, new_byte);</code></pre>
+  <p>If <code>rd</code> and <code>wr</code> match, <code>sample</code> is the old byte. The write updates the next state. Both pipelines must preserve this behavior.</p>
+  <p><strong>Today.</strong> The graph builder expands dynamic array access into selection logic. A named <code>system!</code> RAM takes a separate path. The author declares its read and write connections and can specify its style.</p>
+  <p><strong>Proposed.</strong> The graph keeps the read and the write attached to the buffer until the compiler can choose an implementation. The compiler checks the number of accesses, reset rules, and what happens when the addresses match.</p>
+  <div class="targets">
+    <div><h3>Artix-7 FPGA</h3><p>A compatible block RAM could implement the buffer. The scheduler would account for its registered read.</p></div>
+    <div><h3>ASIC target</h3><p>An available static RAM (SRAM) macro could implement the buffer if it meets those requirements. Flip-flops are another candidate for a small buffer.</p></div>
+  </div>
+  <p class="source"><a href="../rate_driven_compilation.md#proposed-surface">Array-based step functions</a> · <a href="../rate_driven_compilation.md#passes">Memory mapping requirements</a></p>
+
+  <h3>Read the schedule at the pins</h3>
+  <table>
+    <caption class="illustration">Illustrative schedule for one clock. Each input starts one result.</caption>
+    <thead><tr><th scope="col">Clock edge</th><th scope="col">0</th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th><th scope="col">4</th></tr></thead>
+    <tbody><tr><th scope="row">Input</th><td>A</td><td>B</td><td>C</td><td>D</td><td>E</td></tr>
+    <tr><th scope="row">Result</th><td>—</td><td>—</td><td>A′</td><td>B′</td><td>C′</td></tr></tbody>
+  </table>
+  <p>Here the latency is two cycles. After those two cycles, the circuit produces one result per cycle. The two dashes mark the time before the first result. If a result supplies state that the next input needs, that dependency can prevent this overlap.</p>
+  <p>For a rate-driven design, verification would compare the generated output stream with native Rust after applying the reported latency. The target’s implementation tools would then check physical timing.</p>
+  <p class="source"><a href="../rate_driven_compilation.md#the-limit-set-by-state-feedback">State feedback</a> · <a href="../rate_driven_compilation.md#verification">Verification plan</a></p>
+</section>
+</main>
+</body>
+</html>

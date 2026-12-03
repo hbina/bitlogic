@@ -1,6 +1,6 @@
 # Bitlogic
 
-**Last updated: 2026-12-01.** An untimed Rust DSL for pure bit-vector
+**Last updated: 2026-12-02.** An untimed Rust DSL for pure bit-vector
 transformations: `F: Input -> Output`. Write immutable expressions and return a
 complete struct, capture a typed expression graph, then interpret it or emit
 combinational Verilog. The native function remains callable. `system!`
@@ -9,6 +9,8 @@ it (such as a DRAM controller) into a system of one or more clock domains,
 with declared crossings between them, and generates both its cycle model and
 its Verilog (with synchronizers and timing constraints); clock generation,
 reset sequencing and pad integration belong in the user's top module.
+`Logic::to_text`, `Design::to_text` (`my_system::ir_text()`) and
+`Design::to_mermaid` print the IR a function or a whole `system!` became.
 
 ```rust
 use bitlogic::{logic, bits, Bits, LogicValue};
@@ -42,6 +44,7 @@ cargo test --workspace --locked
 cargo run --locked -p bitlogic --example emit
 cargo run --locked -p bitlogic --example set
 cargo run --locked -p bitlogic --example crc
+cargo run --locked -p bitlogic --example ir -- [text|structure|mermaid [unit...]]
 make check
 make emit
 ```
@@ -53,6 +56,10 @@ implementation, `block.svg` shows the interface and port widths, and `circuit.mm
 contains the complete IR circuit graph. Open the SVG directly in a browser or
 render the Mermaid file with a Mermaid viewer. There are no demo runs or output-format switches.
 `make emit example` uses the same artifact export. See the [artifact guide](docs/example_artifacts.md).
+The `ir` example is the exception: it prints a demo `system!`'s IR to
+standard output, as text (default), structure only, or a Mermaid flowchart
+(`mermaid`, optionally drawing only the named units in full); see the
+[IR guide](docs/ir.md).
 
 The [set example](crates/bitlogic/examples/set.rs) implements contains, insert,
 remove, and clear for keys `0..=7` using an eight-bit membership bitmap. The caller
@@ -90,12 +97,13 @@ composition and all examples are migrated.
 | Multiplication and signed values | Verified | `*` (wrapping), `mul_wide`/`smul_wide` (full unsigned/two's complement products), signed `slt`/`sle`/`sgt`/`sge` and arithmetic `sar` ([docs](docs/bitlogic.md#multiplication-and-signed-values)); `tests/mul.rs`: 800 random 25×18, 16-bit, 64-bit and 1-bit cases biased to 0, ±1 and the extremes match an `i128` oracle in native Rust, the IR and Icarus; 400 100-bit and 64×60 cases likewise; 2048×2048 → 4096-bit products checked by identity; `bitvec` multiply against `u128` at widths 1..=128. Vivado 2025.2 out of context (xc7a100t, 10 ns): a 25×18 signed product is one DSP48E1 with no LUTs, the wrapper's operand and product registers absorbed (AREG/BREG/PREG; MREG too with a second stage), pulse-width slack 6.1 ns; a 48×32 product is six DSP48E1s and 107 LUTs, +4.3 ns. No board evidence |
 | Bit-vector IR and composition | Verified | Independent truth tables, all eleven three-bit binary operations, composition identities, port-shape/value errors, and width boundaries in integration tests; values up to 4096 bits (`tests/wide.rs`: 600 random 100/200-bit cases of arithmetic, comparison, shifts, concat and slice across word boundaries match a `u128` oracle in native Rust, the IR and Icarus; a 96-bit `system!` register and parameter simulate in the cycle model and Icarus) |
 | Combinational Verilog | Partial | Icarus checks 128 conditional-transform combinations and 2,725 operator/boundary cases; no synthesis or board evidence |
+| IR printer | Partial | `Logic::to_text`, `Design::to_text`, `Logic::to_mermaid`, `Design::to_mermaid` and the generated `ir_text()` ([docs](docs/ir.md)); `tests/system.rs` `ir_text_and_mermaid_show_the_whole_system` checks every element and connection line of a two-unit system, that each unit's nodes are defined before they are read, the Mermaid subgraphs and memory/register edges, and that every edge joins declared nodes. Printed all five arty_ethernet designs (3,149 to 11,617 lines of text). The Mermaid charts have not been rendered by Mermaid |
 | Pure structured interfaces | Verified | Six structured integration tests, schema round trips, nominal composition laws, dependency expectations, and twenty-one compile-fail examples; complete returned values |
 | Bounded set example | Verified | Native Rust, IR, and Icarus match a `BTreeSet` oracle for all 8,192 state/key/operation combinations; eight-key universe, caller-owned storage |
 | Fixed-width CRC example | Verified | `cargo test --locked -p bitlogic --example crc`: native Rust, IR and generated HDL under Icarus match independent polynomial division for 4,131 four-byte messages, including every single-bit input; finite functional evidence |
 | Example artifact export | Verified | All three examples emit Verilog, SVG and full Mermaid graphs into unique persistent `/tmp` directories; bundle connectivity test and Icarus elaboration of exported modules/wrappers |
 
-`cargo test --workspace --locked`: **82 tests and 27 doctests pass** (21 compile-fail).
+`cargo test --workspace --locked`: **84 tests and 28 doctests pass** (21 compile-fail).
 `cargo fmt --all --check`, Clippy with warnings denied, and `make emit example`
 pass locally. CI runs the same Rust and HDL checks; no remote execution is claimed.
 Exact scope is in [verification](docs/verification.md).
